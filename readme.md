@@ -21,7 +21,7 @@ err = toolkit.Mirror(ctx, registries[0], registries[1:], publications)
 
 A repository that builds several targets per job with `buildx bake` passes `PushOutput(registries[0])` as each target's output and reads the pushed digests with `ReadBakeDigests` from bake's `--metadata-file`.
 
-`Registry.Login` reads `<Secrets>_REGISTRY_USERNAME` and `<Secrets>_REGISTRY_TOKEN`. `Push` signs in on its own, and the publish job signs in to GHCR first for `buildx imagetools`. `PublishedFingerprint`, `Publish` and `Mirror` pass the same variables to their registry requests in memory and fall back to the docker configuration for a registry without them, so the plan and mirror jobs need no `docker login`.
+`Registry.Login` reads `<Secrets>_REGISTRY_USERNAME` and `<Secrets>_REGISTRY_TOKEN`. `Push` signs in on its own, and the publish job signs in to GHCR first for `buildx imagetools`. `PublishedFingerprint`, `Publish` and `Mirror` pass the same variables to their registry requests in memory through `CraneOptions`, which callers can pass to `crane` too, and fall back to the docker configuration for a registry without them, so the plan and mirror jobs need no `docker login`.
 
 ```yaml
 - name: setup docker builder

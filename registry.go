@@ -50,6 +50,6 @@ func (registries keychain) Resolve(resource authn.Resource) (authn.Authenticator
 	return authn.Anonymous, nil
 }
 
-func craneOptions(ctx context.Context, registries ...Registry) []crane.Option {
+func CraneOptions(ctx context.Context, registries ...Registry) []crane.Option {
 	return []crane.Option{crane.WithContext(ctx), crane.WithAuthFromKeychain(authn.NewMultiKeychain(keychain(registries), authn.DefaultKeychain))}
 }

@@ -26,7 +26,7 @@ func Fingerprint(values map[string]string) string {
 }
 
 func PublishedFingerprint(ctx context.Context, registry Registry, name, annotation string) (string, error) {
-	manifest, err := crane.Manifest(registry.Image+":"+name, craneOptions(ctx, registry)...)
+	manifest, err := crane.Manifest(registry.Image+":"+name, CraneOptions(ctx, registry)...)
 	if err != nil {
 		return "", err
 	}

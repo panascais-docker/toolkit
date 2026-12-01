@@ -51,7 +51,7 @@ func published(ctx context.Context, registry Registry, annotation string, public
 		return false
 	}
 
-	options := craneOptions(ctx, registry)
+	options := CraneOptions(ctx, registry)
 
 	expected, err := crane.Digest(registry.Image+":"+publication.Names[0], options...)
 	if err != nil {
@@ -109,7 +109,7 @@ func Mirror(ctx context.Context, source Registry, targets []Registry, publicatio
 }
 
 func mirror(ctx context.Context, source, target Registry, name string) error {
-	options := craneOptions(ctx, source, target)
+	options := CraneOptions(ctx, source, target)
 
 	var digest string
 	err := RetryError(func() error {
