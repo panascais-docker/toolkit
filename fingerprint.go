@@ -25,8 +25,8 @@ func Fingerprint(values map[string]string) string {
 	return "sha256:" + hex.EncodeToString(hash.Sum(nil))
 }
 
-func PublishedFingerprint(ctx context.Context, image, annotation string) (string, error) {
-	manifest, err := crane.Manifest(image, crane.WithContext(ctx))
+func PublishedFingerprint(ctx context.Context, registry Registry, name, annotation string) (string, error) {
+	manifest, err := crane.Manifest(registry.Image+":"+name, craneOptions(ctx, registry)...)
 	if err != nil {
 		return "", err
 	}

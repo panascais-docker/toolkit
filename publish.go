@@ -46,18 +46,20 @@ func Publish(ctx context.Context, registry Registry, annotation string, publicat
 }
 
 func published(ctx context.Context, registry Registry, annotation string, publication Publication) bool {
-	fingerprint, err := PublishedFingerprint(ctx, registry.Image+":"+publication.Names[0], annotation)
+	fingerprint, err := PublishedFingerprint(ctx, registry, publication.Names[0], annotation)
 	if err != nil || fingerprint != publication.Fingerprint {
 		return false
 	}
 
-	expected, err := crane.Digest(registry.Image+":"+publication.Names[0], crane.WithContext(ctx))
+	options := craneOptions(ctx, registry)
+
+	expected, err := crane.Digest(registry.Image+":"+publication.Names[0], options...)
 	if err != nil {
 		return false
 	}
 
 	for _, name := range publication.Names[1:] {
-		if digest, err := crane.Digest(registry.Image+":"+name, crane.WithContext(ctx)); err != nil || digest != expected {
+		if digest, err := crane.Digest(registry.Image+":"+name, options...); err != nil || digest != expected {
 			return false
 		}
 	}
@@ -107,9 +109,11 @@ func Mirror(ctx context.Context, source Registry, targets []Registry, publicatio
 }
 
 func mirror(ctx context.Context, source, target Registry, name string) error {
+	options := craneOptions(ctx, source, target)
+
 	var digest string
 	err := RetryError(func() error {
-		head, err := crane.Head(source.Image+":"+name, crane.WithContext(ctx))
+		head, err := crane.Head(source.Image+":"+name, options...)
 		if err == nil {
 			digest = head.Digest.String()
 		}
@@ -127,6 +131,6 @@ func mirror(ctx context.Context, source, target Registry, name string) error {
 	}
 
 	return RetryError(func() error {
-		return crane.Copy(source.Image+"@"+digest, target.Image+":"+name, crane.WithContext(ctx))
+		return crane.Copy(source.Image+"@"+digest, target.Image+":"+name, options...)
 	})
 }

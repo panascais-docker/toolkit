@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/crane"
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/registry"
@@ -34,8 +35,20 @@ func TestIndexArguments(t *testing.T) {
 func TestMirror(t *testing.T) {
 	var tagPushes, targetReads atomic.Int32
 
+	credentials := &authn.Basic{Username: "mirror", Password: "token"}
+	t.Setenv("DOCKER_CONFIG", t.TempDir())
+	t.Setenv("MIRROR_REGISTRY_USERNAME", credentials.Username)
+	t.Setenv("MIRROR_REGISTRY_TOKEN", credentials.Password)
+
 	handler := registry.New(registry.Logger(log.New(io.Discard, "", 0)))
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if username, password, found := request.BasicAuth(); !found || username != credentials.Username || password != credentials.Password {
+			writer.Header().Set("WWW-Authenticate", `Basic realm="registry"`)
+			writer.WriteHeader(http.StatusUnauthorized)
+
+			return
+		}
+
 		if request.Method == http.MethodGet && strings.HasPrefix(request.URL.Path, "/v2/target/") {
 			targetReads.Add(1)
 		}
@@ -50,8 +63,8 @@ func TestMirror(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	host := strings.TrimPrefix(server.URL, "http://")
-	source := Registry{Image: host + "/source", Parallelism: 4}
-	target := Registry{Image: host + "/target", Parallelism: 1}
+	source := Registry{Host: host, Image: host + "/source", Secrets: "MIRROR", Parallelism: 4}
+	target := Registry{Host: host, Image: host + "/target", Secrets: "MIRROR", Parallelism: 1}
 
 	index, err := random.Index(64, 1, 2)
 	if err != nil {
@@ -64,7 +77,7 @@ func TestMirror(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if err := remote.WriteIndex(reference, index); err != nil {
+		if err := remote.WriteIndex(reference, index, remote.WithAuth(credentials)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -86,7 +99,7 @@ func TestMirror(t *testing.T) {
 	}
 
 	for _, tag := range []string{"24", "24-alpine"} {
-		if digest, err := crane.Digest(target.Image + ":" + tag); err != nil || digest != expected.String() {
+		if digest, err := crane.Digest(target.Image+":"+tag, crane.WithAuth(credentials)); err != nil || digest != expected.String() {
 			t.Errorf("%s:%s = %s, %v, expected %s", target.Image, tag, digest, err, expected)
 		}
 	}
