@@ -1,0 +1,47 @@
+name: main
+on:
+    push:
+    pull_request:
+
+jobs:
+    check:
+        name: check
+        runs-on: blacksmith-2vcpu-ubuntu-2404
+        steps:
+            - name: pull repository
+              uses: actions/checkout@v6
+              id: repository
+
+            - name: install go
+              id: go
+              uses: actions/setup-go@v6
+              with:
+                  go-version-file: go.mod
+                  cache: true
+
+            - name: install golangci-lint
+              id: golangci-lint
+              uses: golangci/golangci-lint-action@v9
+              with:
+                  version: v2.15.0
+                  install-only: true
+
+            - name: test
+              id: test
+              run: |
+                  go test ./...
+
+            - name: vet
+              id: vet
+              run: |
+                  go vet ./...
+
+            - name: lint
+              id: lint
+              run: |
+                  golangci-lint run
+
+            - name: check formatting
+              id: format
+              run: |
+                  golangci-lint fmt --diff
