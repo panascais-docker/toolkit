@@ -39,7 +39,6 @@ func ReadConfiguration[Value any](path string) (map[string]Value, error) {
 	return value, nil
 }
 
-// WriteConfiguration writes value as JSON indented by four spaces with its keys in CompareKeys order.
 func WriteConfiguration[Value any](path string, value map[string]Value) error {
 	content, err := marshal(value)
 	if err != nil {
@@ -74,8 +73,6 @@ func SortedKeys[Value any](record map[string]Value) []string {
 	return slices.SortedFunc(maps.Keys(record), CompareKeys)
 }
 
-// CompareKeys orders keys naturally, comparing runs of digits as numbers and placing names before numbers, so ubi9 sorts
-// before ubi10 and 8.0 before 10.0.
 func CompareKeys(left, right string) int {
 	leftRuns, rightRuns := keyRunPattern.FindAllString(left, -1), keyRunPattern.FindAllString(right, -1)
 	for index := range min(len(leftRuns), len(rightRuns)) {

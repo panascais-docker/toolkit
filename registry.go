@@ -6,7 +6,6 @@ import (
 )
 
 type (
-	// Docker Hub leaves Host empty.
 	Registry struct {
 		Host        string
 		Image       string
@@ -15,7 +14,6 @@ type (
 	}
 )
 
-// Login signs in with the <Secrets>_REGISTRY_USERNAME and <Secrets>_REGISTRY_TOKEN variables.
 func (registry Registry) Login() error {
 	arguments := []string{"login"}
 	if registry.Host != "" {

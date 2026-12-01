@@ -22,8 +22,7 @@ const (
 
 var (
 	transientPattern = regexp.MustCompile(`429 Too Many Requests|(?i:toomanyrequests)|(?:status(?: code)?:? |: )(?:429|[56]\d\d)\b|i/o timeout|TLS handshake timeout|connection reset|unexpected EOF`)
-	// The Docker Hub pull quota only refills over 6 hours, longer than any backoff.
-	quotaPattern = regexp.MustCompile(`You have reached your (?:\w+ )?pull rate limit`)
+	quotaPattern     = regexp.MustCompile(`You have reached your (?:\w+ )?pull rate limit`)
 )
 
 func Command(name string, arguments ...string) *exec.Cmd {
@@ -46,7 +45,6 @@ func Output(name string, arguments ...string) (string, error) {
 	return strings.TrimSpace(string(result)), err
 }
 
-// Retry reruns the command create returns while it fails with a transient registry error.
 func Retry(create func() *exec.Cmd) error {
 	return retry(func() (string, error) {
 		var stderr bytes.Buffer
@@ -59,7 +57,6 @@ func Retry(create func() *exec.Cmd) error {
 	})
 }
 
-// RetryError reruns run while it fails with a transient registry error.
 func RetryError(run func() error) error {
 	return retry(func() (string, error) {
 		err := run()

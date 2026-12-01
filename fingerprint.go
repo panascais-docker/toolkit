@@ -25,7 +25,6 @@ func Fingerprint(values map[string]string) string {
 	return "sha256:" + hex.EncodeToString(hash.Sum(nil))
 }
 
-// PublishedFingerprint reads the annotation from the index image points to.
 func PublishedFingerprint(ctx context.Context, image, annotation string) (string, error) {
 	manifest, err := crane.Manifest(image, crane.WithContext(ctx))
 	if err != nil {

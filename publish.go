@@ -12,16 +12,13 @@ import (
 )
 
 type (
-	// Publication is a multi-platform index tagged with every name and annotated with the fingerprint.
 	Publication struct {
 		Fingerprint string
 		Names       []string
-		// The digests of the platform images, pushed to the registry the index is created on.
-		Manifests []string
+		Manifests   []string
 	}
 )
 
-// Publish creates the index of every publication on registry, skipping one whose fingerprint and tags are current unless force is set.
 func Publish(ctx context.Context, registry Registry, annotation string, publications []Publication, force bool) error {
 	slots := make(chan struct{}, registry.Parallelism)
 	errs := make([]error, len(publications))
@@ -81,8 +78,6 @@ func indexArguments(registry Registry, annotation string, publication Publicatio
 	return arguments
 }
 
-// Mirror copies every tag of the publications from source to the targets by digest. It only reads manifests from source, and
-// crane.Copy skips a target tag whose HEAD digest already matches. A tag missing on source is left out.
 func Mirror(ctx context.Context, source Registry, targets []Registry, publications []Publication) error {
 	var (
 		errs  []error

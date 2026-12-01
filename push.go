@@ -14,13 +14,10 @@ import (
 
 type (
 	PushOptions struct {
-		// The image is pushed to the first registry only, after signing in to all of them for base image pulls.
 		Registries []Registry
 		Platform   string
-		// Build arguments, such as --build-arg flags.
-		Arguments []string
-		// The Dockerfile and build context, such as --file Dockerfile directory.
-		Source []string
+		Arguments  []string
+		Source     []string
 	}
 
 	pushMetadata struct {
@@ -32,7 +29,6 @@ var (
 	DigestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 )
 
-// Push builds and pushes an image by digest and returns the digest.
 func Push(ctx context.Context, options PushOptions) (string, error) {
 	for _, registry := range options.Registries {
 		if err := registry.Login(); err != nil {
@@ -54,7 +50,6 @@ func Push(ctx context.Context, options PushOptions) (string, error) {
 	return readPushedDigest(metadataFile)
 }
 
-// PushOutput is the buildx output that pushes an image to registry by digest only.
 func PushOutput(registry Registry) string {
 	return "type=image,name=" + registry.Image + ",push-by-digest=true,name-canonical=true,push=true"
 }
@@ -73,7 +68,6 @@ func readPushedDigest(metadataFile string) (string, error) {
 	return metadata.Digest, nil
 }
 
-// ReadBakeDigests reads the digest pushed for each target from the --metadata-file of buildx bake, keyed by target.
 func ReadBakeDigests(metadataFile string, targets []string) (Configuration, error) {
 	content, err := os.ReadFile(metadataFile)
 	if err != nil {
@@ -98,7 +92,6 @@ func ReadBakeDigests(metadataFile string, targets []string) (Configuration, erro
 	return digests, nil
 }
 
-// WriteDigest stores the digest pushed for key on architecture as directory/<key>-<architecture>.json.
 func WriteDigest(directory, key, architecture, digest string) error {
 	if err := os.MkdirAll(directory, 0o755); err != nil {
 		return err
@@ -107,7 +100,6 @@ func WriteDigest(directory, key, architecture, digest string) error {
 	return WriteConfiguration(filepath.Join(directory, key+"-"+architecture+".json"), Configuration{key: digest})
 }
 
-// ReadDigests reads the digests WriteDigest stored, by architecture and then key.
 func ReadDigests(directory string) (map[string]Configuration, error) {
 	files, err := filepath.Glob(filepath.Join(directory, "*.json"))
 	if err != nil {
