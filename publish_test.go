@@ -1,14 +1,18 @@
 package toolkit
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/crane"
@@ -16,7 +20,56 @@ import (
 	"github.com/google/go-containerregistry/pkg/registry"
 	"github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 )
+
+func TestRetryCopy(t *testing.T) {
+	stream := errors.New("stream error: stream ID 77; PROTOCOL_ERROR; received from peer")
+	upload := &url.Error{Op: "Patch", URL: "https://quay.io/v2/example/image/blobs/uploads/id?token=private", Err: stream}
+	dockerUpload := &url.Error{
+		Op:  "Patch",
+		URL: "https://index.docker.io/v2/example/image/blobs/uploads/id",
+		Err: errors.New("stream error: stream ID 3; PROTOCOL_ERROR; received from peer"),
+	}
+
+	for _, testCase := range []struct {
+		name     string
+		failure  error
+		attempts int
+		recovers bool
+	}{
+		{"wrapped upload recovers", fmt.Errorf("upload: %w", upload), 2, true},
+		{"docker hub upload recovers", dockerUpload, 2, true},
+		{"upload exhausts retries", upload, retries + 1, false},
+		{"other method", &url.Error{Op: "Get", URL: upload.URL, Err: stream}, 1, false},
+		{"other protocol error", &url.Error{Op: "Patch", Err: errors.New("PROTOCOL_ERROR")}, 1, false},
+		{"quota", &transport.Error{StatusCode: http.StatusTooManyRequests, Errors: []transport.Diagnostic{{Message: "You have reached your pull rate limit"}}}, 1, false},
+		{"unauthorized", &transport.Error{StatusCode: http.StatusUnauthorized}, 1, false},
+		{"forbidden", &transport.Error{StatusCode: http.StatusForbidden, Errors: []transport.Diagnostic{{Message: "connection reset"}}}, 1, false},
+		{"server error recovers", &transport.Error{StatusCode: http.StatusServiceUnavailable}, 2, true},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				const destination = "quay.io/example/image:24"
+				attempts := 0
+				err := retryCopy(destination, func() error {
+					attempts++
+					if testCase.recovers && attempts > 1 {
+						return nil
+					}
+
+					return testCase.failure
+				})
+				if attempts != testCase.attempts || (err == nil) != testCase.recovers {
+					t.Fatalf("got %d attempts, error %v", attempts, err)
+				}
+				if err != nil && (!strings.Contains(err.Error(), destination) || strings.Contains(err.Error(), "private")) {
+					t.Errorf("unexpected copy diagnostic: %v", err)
+				}
+			})
+		})
+	}
+}
 
 func TestIndexArguments(t *testing.T) {
 	ghcr := Registry{Host: "ghcr.io", Image: "ghcr.io/panascais-docker/node/node"}

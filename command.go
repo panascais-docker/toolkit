@@ -46,22 +46,22 @@ func Output(name string, arguments ...string) (string, error) {
 }
 
 func Retry(create func() *exec.Cmd) error {
-	return retry(func() (string, error) {
+	return retry("", func() (bool, error) {
 		var stderr bytes.Buffer
 		process := create()
 		process.Stderr = io.MultiWriter(process.Stderr, &stderr)
 
 		err := process.Run()
 
-		return stderr.String(), err
+		return err != nil && transient(stderr.String()), err
 	})
 }
 
 func RetryError(run func() error) error {
-	return retry(func() (string, error) {
+	return retry("", func() (bool, error) {
 		err := run()
 
-		return errorOutput(err), err
+		return transient(errorOutput(err)), err
 	})
 }
 
@@ -77,15 +77,15 @@ func errorOutput(err error) string {
 	return err.Error()
 }
 
-func retry(run func() (string, error)) error {
+func retry(prefix string, run func() (bool, error)) error {
 	for attempt := 0; ; attempt++ {
-		output, err := run()
-		if err == nil || attempt == retries || !transient(output) {
+		again, err := run()
+		if err == nil || attempt == retries || !again {
 			return err
 		}
 
 		delay := time.Duration(30<<attempt)*time.Second + rand.N(30*time.Second)
-		_, _ = fmt.Fprintf(os.Stderr, "transient registry error, retrying in %s\n", delay.Round(time.Second))
+		_, _ = fmt.Fprintf(os.Stderr, "%stransient registry error, retrying in %s\n", prefix, delay.Round(time.Second))
 		time.Sleep(delay)
 	}
 }

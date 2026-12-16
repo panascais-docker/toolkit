@@ -4,12 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
+	"regexp"
+	"strings"
 	"sync"
 
 	"github.com/google/go-containerregistry/pkg/crane"
+	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 )
+
+var uploadStreamPattern = regexp.MustCompile(`^stream error: stream ID [0-9]+; PROTOCOL_ERROR; received from peer$`)
 
 type (
 	Publication struct {
@@ -130,7 +137,44 @@ func mirror(ctx context.Context, source, target Registry, name string) error {
 		return err
 	}
 
-	return RetryError(func() error {
-		return crane.Copy(source.Image+"@"+digest, target.Image+":"+name, options...)
+	destination := target.Image + ":" + name
+
+	return retryCopy(destination, func() error {
+		return crane.Copy(source.Image+"@"+digest, destination, options...)
 	})
+}
+
+func retryCopy(destination string, run func() error) error {
+	err := retry(destination+": ", func() (bool, error) {
+		err := run()
+
+		return err != nil && retryableCopy(err), err
+	})
+	if err == nil {
+		return nil
+	}
+
+	if request, found := errors.AsType[*url.Error](err); found {
+		return fmt.Errorf("unable to copy to %s: %s: %w", destination, request.Op, request.Err)
+	}
+
+	return fmt.Errorf("unable to copy to %s: %w", destination, err)
+}
+
+func retryableCopy(err error) bool {
+	if registryError, found := errors.AsType[*transport.Error](err); found {
+		switch registryError.StatusCode {
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return false
+		}
+
+		return transient(errorOutput(err))
+	}
+
+	request, found := errors.AsType[*url.Error](err)
+	if found && strings.EqualFold(request.Op, http.MethodPatch) && uploadStreamPattern.MatchString(request.Err.Error()) {
+		return !quotaPattern.MatchString(err.Error())
+	}
+
+	return transient(err.Error())
 }
