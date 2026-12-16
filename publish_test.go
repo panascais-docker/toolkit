@@ -1,6 +1,7 @@
 package toolkit
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/crane"
@@ -22,6 +24,61 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 )
+
+func TestMirrorProgress(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var output strings.Builder
+		const destination = "quay.io/example/image:24"
+
+		err := trackMirror(t.Context(), &output, destination, func(context.Context) error {
+			time.Sleep(125 * time.Second)
+
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, message := range []string{"starting mirror", "still mirroring after 1m0s", "still mirroring after 2m0s", "mirror finished after 2m5s"} {
+			if !strings.Contains(output.String(), destination+": "+message) {
+				t.Errorf("missing %q in %q", message, output.String())
+			}
+		}
+	})
+}
+
+func TestMirrorDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var output strings.Builder
+		start := time.Now()
+		err := trackMirror(t.Context(), &output, "example/image:24", func(ctx context.Context) error {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(time.Hour):
+				return nil
+			}
+		})
+		if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != 30*time.Minute || !strings.Contains(output.String(), "example/image:24: mirror failed") {
+			t.Fatalf("mirror returned %v after %s with output %q", err, time.Since(start), output.String())
+		}
+	})
+}
+
+func TestMirrorBackoffCancellation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+
+		start := time.Now()
+		err := retryCopy(ctx, "example/image:24", func() error {
+			return &transport.Error{StatusCode: http.StatusServiceUnavailable}
+		})
+		if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != time.Second {
+			t.Fatalf("retry returned %v after %s", err, time.Since(start))
+		}
+	})
+}
 
 func TestRetryCopy(t *testing.T) {
 	stream := errors.New("stream error: stream ID 77; PROTOCOL_ERROR; received from peer")
@@ -52,7 +109,7 @@ func TestRetryCopy(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				const destination = "quay.io/example/image:24"
 				attempts := 0
-				err := retryCopy(destination, func() error {
+				err := retryCopy(t.Context(), destination, func() error {
 					attempts++
 					if testCase.recovers && attempts > 1 {
 						return nil

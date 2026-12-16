@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -11,9 +12,14 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/go-containerregistry/pkg/crane"
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
+)
+
+const (
+	mirrorTimeout = 30 * time.Minute
 )
 
 var uploadStreamPattern = regexp.MustCompile(`^stream error: stream ID [0-9]+; PROTOCOL_ERROR; received from peer$`)
@@ -101,7 +107,11 @@ func Mirror(ctx context.Context, source Registry, targets []Registry, publicatio
 					slots <- struct{}{}
 					defer func() { <-slots }()
 
-					if err := mirror(ctx, source, target, name); err != nil {
+					destination := target.Image + ":" + name
+					err := trackMirror(ctx, os.Stderr, destination, func(ctx context.Context) error {
+						return mirror(ctx, source, target, name)
+					})
+					if err != nil {
 						mutex.Lock()
 						errs = append(errs, err)
 						mutex.Unlock()
@@ -115,11 +125,41 @@ func Mirror(ctx context.Context, source Registry, targets []Registry, publicatio
 	return errors.Join(errs...)
 }
 
+func trackMirror(ctx context.Context, output io.Writer, destination string, run func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(ctx, mirrorTimeout)
+	defer cancel()
+
+	start := time.Now()
+	_, _ = fmt.Fprintf(output, "%s: starting mirror\n", destination)
+	result := make(chan error)
+	go func() { result <- run(ctx) }()
+
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ticker.C:
+			_, _ = fmt.Fprintf(output, "%s: still mirroring after %s\n", destination, time.Since(start).Round(time.Second))
+		case err := <-result:
+			status := "finished"
+			if err != nil {
+				status = "failed"
+			}
+
+			_, _ = fmt.Fprintf(output, "%s: mirror %s after %s\n", destination, status, time.Since(start).Round(time.Second))
+
+			return err
+		}
+	}
+}
+
 func mirror(ctx context.Context, source, target Registry, name string) error {
 	options := CraneOptions(ctx, source, target)
+	destination := target.Image + ":" + name
 
 	var digest string
-	err := RetryError(func() error {
+	err := retryError(ctx, destination+": ", func() error {
 		head, err := crane.Head(source.Image+":"+name, options...)
 		if err == nil {
 			digest = head.Digest.String()
@@ -134,18 +174,16 @@ func mirror(ctx context.Context, source, target Registry, name string) error {
 	}
 
 	if err != nil {
-		return err
+		return fmt.Errorf("unable to resolve source for %s: %w", destination, err)
 	}
 
-	destination := target.Image + ":" + name
-
-	return retryCopy(destination, func() error {
+	return retryCopy(ctx, destination, func() error {
 		return crane.Copy(source.Image+"@"+digest, destination, options...)
 	})
 }
 
-func retryCopy(destination string, run func() error) error {
-	err := retry(destination+": ", func() (bool, error) {
+func retryCopy(ctx context.Context, destination string, run func() error) error {
+	err := retry(ctx, destination+": ", func() (bool, error) {
 		err := run()
 
 		return err != nil && retryableCopy(err), err
